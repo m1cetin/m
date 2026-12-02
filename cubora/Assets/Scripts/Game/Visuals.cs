@@ -72,6 +72,54 @@ namespace Cubora.Game
             return go;
         }
 
+
+        // ---------- Taş şekilleri ----------
+        static readonly System.Collections.Generic.Dictionary<PrimitiveType, Mesh> prims = new System.Collections.Generic.Dictionary<PrimitiveType, Mesh>();
+        static Mesh hex;
+
+        public static Mesh Prim(PrimitiveType t)
+        {
+            if (prims.TryGetValue(t, out var m)) return m;
+            var tmp = GameObject.CreatePrimitive(t); m = tmp.GetComponent<MeshFilter>().sharedMesh; Object.Destroy(tmp);
+            prims[t] = m; return m;
+        }
+
+        /// Ekseni z olan altıgen prizma (ön yüzü kameraya bakar).
+        public static Mesh HexPrism()
+        {
+            if (hex != null) return hex;
+            var v = new System.Collections.Generic.List<Vector3>(); var n = new System.Collections.Generic.List<Vector3>(); var t = new System.Collections.Generic.List<int>();
+            const float r = 0.5f, d = 0.22f;
+            var ring = new Vector3[6];
+            for (int i = 0; i < 6; i++) { float a = Mathf.PI / 3f * i + Mathf.PI / 6f; ring[i] = new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, 0); }
+            for (int i = 0; i < 6; i++)
+            {
+                Vector3 a = ring[i], b = ring[(i + 1) % 6];
+                Tri(v, n, t, new Vector3(0, 0, -d), a + Vector3.back * d, b + Vector3.back * d, Vector3.back);
+                Tri(v, n, t, new Vector3(0, 0, d), a + Vector3.forward * d, b + Vector3.forward * d, Vector3.forward);
+                Vector3 side = ((a + b) * 0.5f).normalized;
+                Tri(v, n, t, a + Vector3.back * d, b + Vector3.back * d, b + Vector3.forward * d, side);
+                Tri(v, n, t, a + Vector3.back * d, b + Vector3.forward * d, a + Vector3.forward * d, side);
+            }
+            hex = new Mesh { name = "HexPrism" }; hex.SetVertices(v); hex.SetNormals(n); hex.SetTriangles(t, 0); hex.RecalculateBounds();
+            return hex;
+        }
+
+        static void Tri(System.Collections.Generic.List<Vector3> v, System.Collections.Generic.List<Vector3> n, System.Collections.Generic.List<int> t, Vector3 a, Vector3 b, Vector3 c, Vector3 normal)
+        {
+            int i = v.Count; v.Add(a); v.Add(b); v.Add(c); n.Add(normal); n.Add(normal); n.Add(normal);
+            if (Vector3.Dot(Vector3.Cross(b - a, c - a), normal) > 0) { t.Add(i); t.Add(i + 1); t.Add(i + 2); } else { t.Add(i); t.Add(i + 2); t.Add(i + 1); }
+        }
+
+        public static GameObject Shape(Mesh mesh, Color c, float gloss, Transform parent)
+        {
+            var go = new GameObject("Shape");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().material = Mat(c, gloss);
+            return go;
+        }
+
         /// Assets/Resources/Fonts/Cubora.ttf koyarsan onu kullanır, yoksa Unity'nin yerleşik fontunu.
         public static Font GetFont()
         {
