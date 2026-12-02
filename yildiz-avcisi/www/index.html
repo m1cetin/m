@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1026">
+<title>Yıldız Avcısı</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,sans-serif}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  let W, H, DPR;
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W*DPR; cv.height = H*DPR;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  addEventListener('resize', resize); resize();
+
+  const load = k => { try { return +localStorage.getItem(k) || 0 } catch(e){ return 0 } };
+  const save = (k,v) => { try { localStorage.setItem(k, v) } catch(e){} };
+
+  // Ses: dosya gerekmez, Web Audio ile kısa bip'ler
+  let ac = null;
+  function beep(f, d=0.08, type='sine', vol=0.15){
+    try{
+      ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.value = f; g.gain.value = vol;
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + d);
+      o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    }catch(e){}
+  }
+  const vibrate = ms => { try{ navigator.vibrate && navigator.vibrate(ms) }catch(e){} };
+
+  const bg = Array.from({length:70}, () => ({x:Math.random(), y:Math.random(), s:Math.random()*1.5+0.3, v:Math.random()*0.3+0.1}));
+
+  let state = 'menu', best = load('ya_best');
+  let ship, items, parts, score, speed, spawnT, t, targetX, shake, lives;
+
+  function reset(){
+    ship = {x:W/2, y:H-110, r:22};
+    targetX = W/2; items = []; parts = [];
+    score = 0; speed = 220; spawnT = 0; t = 0; shake = 0; lives = 3;
+  }
+  reset();
+
+  function spawn(){
+    const r = Math.random();
+    const kind = r < 0.62 ? 'rock' : r < 0.95 ? 'star' : 'heart';
+    const size = kind === 'rock' ? 16 + Math.random()*22 : 14;
+    items.push({kind, x: size + Math.random()*(W-2*size), y:-40, r:size,
+      vy: speed*(0.8+Math.random()*0.5), rot:Math.random()*6, vr:(Math.random()-.5)*3});
+  }
+  function burst(x,y,col,n=14){
+    for(let i=0;i<n;i++){ const a=Math.random()*6.28, v=60+Math.random()*180;
+      parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:0.6,col}); }
+  }
+
+  // Kontrol: parmağı / fareyi sürükle, klavyede ok tuşları
+  function pointer(e){
+    const p = e.touches ? e.touches[0] : e;
+    if(p) targetX = p.clientX;
+  }
+  function tap(e){
+    e.preventDefault();
+    if(state !== 'play'){ reset(); state = 'play'; beep(660,.1,'triangle'); }
+    pointer(e);
+  }
+  cv.addEventListener('touchstart', tap, {passive:false});
+  cv.addEventListener('touchmove', e => { e.preventDefault(); pointer(e) }, {passive:false});
+  cv.addEventListener('mousedown', tap);
+  cv.addEventListener('mousemove', e => { if(e.buttons) pointer(e) });
+  const keys = {};
+  addEventListener('keydown', e => { keys[e.key]=1; if((e.key===' '||e.key==='Enter') && state!=='play'){ reset(); state='play'; } });
+  addEventListener('keyup', e => keys[e.key]=0);
+  document.addEventListener('visibilitychange', () => { if(document.hidden && state==='play') state='pause'; });
+
+  function update(dt){
+    for(const s of bg){ s.y += s.v*dt*(state==='play'?1+speed/400:0.3); if(s.y>1){s.y=0;s.x=Math.random();} }
+    if(state !== 'play') return;
+    t += dt;
+    speed = 220 + t*9;
+    if(keys.ArrowLeft) targetX -= 500*dt;
+    if(keys.ArrowRight) targetX += 500*dt;
+    targetX = Math.max(ship.r, Math.min(W-ship.r, targetX));
+    ship.x += (targetX - ship.x) * Math.min(1, dt*14);
+    ship.y = H - 110;
+
+    spawnT -= dt;
+    if(spawnT <= 0){ spawn(); spawnT = Math.max(0.22, 0.75 - t*0.012); }
+
+    for(const it of items){
+      it.y += it.vy*dt; it.rot += it.vr*dt;
+      const dx = it.x-ship.x, dy = it.y-ship.y;
+      if(!it.dead && dx*dx+dy*dy < (it.r+ship.r*0.8)**2){
+        it.dead = true;
+        if(it.kind==='star'){ score += 10; beep(880+Math.random()*200,.07,'square',.08); burst(it.x,it.y,'#ffd84d',10); }
+        else if(it.kind==='heart'){ lives = Math.min(5,lives+1); beep(520,.15,'triangle'); burst(it.x,it.y,'#ff6b9a',12); }
+        else { lives--; shake = 0.35; vibrate(60); beep(120,.25,'sawtooth',.2); burst(it.x,it.y,'#9aa4c7',20);
+          if(lives<=0){ state='over'; score=Math.floor(score); burst(ship.x,ship.y,'#5cf2ff',40); vibrate([80,60,120]);
+            if(score>best){ best=score; save('ya_best',best); } } }
+      }
+    }
+    items = items.filter(it => !it.dead && it.y < H+60);
+    score += dt*2;
+  }
+
+  function drawStar(x,y,r,rot){
+    ctx.save(); ctx.translate(x,y); ctx.rotate(rot); ctx.beginPath();
+    for(let i=0;i<10;i++){ const a=i*Math.PI/5, rr=i%2?r*0.45:r; ctx.lineTo(Math.sin(a)*rr,-Math.cos(a)*rr); }
+    ctx.closePath(); ctx.fillStyle='#ffd84d'; ctx.shadowColor='#ffd84d'; ctx.shadowBlur=14; ctx.fill(); ctx.restore();
+  }
+  function drawRock(it){
+    ctx.save(); ctx.translate(it.x,it.y); ctx.rotate(it.rot); ctx.beginPath();
+    for(let i=0;i<8;i++){ const a=i/8*6.28, rr=it.r*(0.78+((i*37)%10)/40); ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr); }
+    ctx.closePath(); ctx.fillStyle='#6b7398'; ctx.fill(); ctx.strokeStyle='#3d4466'; ctx.lineWidth=3; ctx.stroke(); ctx.restore();
+  }
+  function drawHeart(x,y,s,c='#ff6b9a'){
+    ctx.save(); ctx.translate(x,y); ctx.scale(s/16,s/16); ctx.beginPath();
+    ctx.moveTo(0,6); ctx.bezierCurveTo(-16,-6,-8,-18,0,-9); ctx.bezierCurveTo(8,-18,16,-6,0,6);
+    ctx.fillStyle=c; ctx.shadowColor=c; ctx.shadowBlur=10; ctx.fill(); ctx.restore();
+  }
+  function drawShip(){
+    const {x,y,r}=ship;
+    ctx.save(); ctx.translate(x,y); ctx.rotate((targetX-x)*0.004);
+    ctx.fillStyle='#ff8a3d'; ctx.beginPath(); ctx.moveTo(-8,r*0.7); ctx.lineTo(0,r*0.7+10+Math.random()*10); ctx.lineTo(8,r*0.7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0,-r); ctx.lineTo(r*0.8,r*0.7); ctx.lineTo(0,r*0.35); ctx.lineTo(-r*0.8,r*0.7); ctx.closePath();
+    ctx.fillStyle='#5cf2ff'; ctx.shadowColor='#5cf2ff'; ctx.shadowBlur=18; ctx.fill(); ctx.restore();
+  }
+  function text(s,x,y,size,col='#fff',align='center'){
+    ctx.font=`700 ${size}px system-ui,sans-serif`; ctx.textAlign=align; ctx.fillStyle=col; ctx.fillText(s,x,y);
+  }
+
+  function draw(){
+    ctx.save();
+    if(shake>0){ ctx.translate((Math.random()-.5)*14*shake,(Math.random()-.5)*14*shake); }
+    const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0b1026'); g.addColorStop(1,'#1d1747');
+    ctx.fillStyle=g; ctx.fillRect(-20,-20,W+40,H+40);
+    for(const s of bg){ ctx.globalAlpha=0.3+s.s/3; ctx.fillStyle='#fff'; ctx.fillRect(s.x*W,s.y*H,s.s,s.s*3); }
+    ctx.globalAlpha=1;
+    for(const it of items){ if(it.kind==='rock') drawRock(it); else if(it.kind==='star') drawStar(it.x,it.y,it.r,it.rot); else drawHeart(it.x,it.y,it.r); }
+    for(const p of parts){ ctx.globalAlpha=Math.max(0,p.life/0.6); ctx.fillStyle=p.col; ctx.fillRect(p.x-2,p.y-2,4,4); }
+    ctx.globalAlpha=1;
+    if(state!=='over') drawShip();
+    ctx.restore();
+
+    const top = 40;
+    if(state==='play' || state==='pause'){
+      text(Math.floor(score), W/2, top+8, 32);
+      for(let i=0;i<lives;i++) drawHeart(24+i*26, top, 11);
+    }
+    if(state==='menu'){
+      text('YILDIZ AVCISI', W/2, H*0.32, Math.min(44, W/9), '#ffd84d');
+      text('Parmağını sürükle, kayalardan kaç,', W/2, H*0.42, 17, '#c9d1ff');
+      text('yıldızları topla!', W/2, H*0.42+24, 17, '#c9d1ff');
+      if(best) text('En iyi: '+best, W/2, H*0.52, 20);
+      if(Math.floor(performance.now()/500)%2) text('Başlamak için dokun', W/2, H*0.64, 22);
+    }
+    if(state==='pause'){ text('DURAKLATILDI', W/2, H*0.42, 32); text('Devam için dokun', W/2, H*0.5, 20, '#c9d1ff'); }
+    if(state==='over'){
+      text('OYUN BİTTİ', W/2, H*0.34, 40, '#ff6b9a');
+      text('Puan: '+Math.floor(score), W/2, H*0.44, 28);
+      text('En iyi: '+best, W/2, H*0.5, 20, '#ffd84d');
+      text('Tekrar oynamak için dokun', W/2, H*0.62, 20, '#c9d1ff');
+    }
+  }
+
+  // Duraklatmadan dönüşte skoru sıfırlamasın
+  const origTap = tap;
+  cv.removeEventListener('touchstart', tap); cv.removeEventListener('mousedown', tap);
+  function tap2(e){ if(state==='pause'){ e.preventDefault(); state='play'; pointer(e); return; } origTap(e); }
+  cv.addEventListener('touchstart', tap2, {passive:false}); cv.addEventListener('mousedown', tap2);
+
+  let last = performance.now();
+  function loop(now){
+    const dt = Math.min(0.033, (now-last)/1000); last = now;
+    update(dt);
+    for(const p of parts){ p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=300*dt; p.life-=dt; }
+    parts = parts.filter(p => p.life>0);
+    if(shake>0) shake -= dt;
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

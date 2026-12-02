@@ -1,0 +1,17 @@
+{
+  "name": "yildiz-avcisi",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "android:ekle": "npx cap add android",
+    "android:guncelle": "npx cap sync android",
+    "android:ac": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

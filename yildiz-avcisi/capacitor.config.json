@@ -1,0 +1,6 @@
+{
+  "appId": "com.SENINADIN.yildizavcisi",
+  "appName": "Yıldız Avcısı",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0b1026" }
+}
